@@ -15,7 +15,13 @@ from pathlib import Path
 from .models import Listing
 from .profiles import REPO_ROOT
 
-DEFAULT_DB = REPO_ROOT / "data" / "wohinder.sqlite"
+# Vercel sets VERCEL=1 on its servers. The project folder is read-only there, only
+# /tmp is writable, and it is emptied now and then. That's enough for the demo with
+# fake listings; set DATABASE_URL to keep swipes and imported listings.
+if os.environ.get("VERCEL"):
+    DEFAULT_DB = Path("/tmp/wohinder.sqlite")
+else:
+    DEFAULT_DB = REPO_ROOT / "data" / "wohinder.sqlite"
 
 # {auto_id} differs per database: an integer that counts up by itself.
 SCHEMA = [
@@ -64,8 +70,10 @@ class Database:
         else:
             if target != ":memory:":
                 Path(target).parent.mkdir(parents=True, exist_ok=True)
-            # isolation_level=None is sqlite3's name for autocommit
-            self.conn = sqlite3.connect(target, isolation_level=None)
+            # isolation_level=None is sqlite3's name for autocommit.
+            # check_same_thread=False: FastAPI may open the connection in one thread and
+            # run the route in another. Safe here: each request has its own connection.
+            self.conn = sqlite3.connect(target, isolation_level=None, check_same_thread=False)
         auto_id = AUTO_ID["postgres" if self.postgres else "sqlite"]
         for statement in SCHEMA:
             self.execute(statement.format(auto_id=auto_id))

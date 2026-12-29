@@ -1,5 +1,11 @@
 """Tests for what the cloud version needs: login, import endpoint, saved swipes."""
 
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from app import main
@@ -92,3 +98,23 @@ def test_swipes_survive_a_new_connection(empty_listing_db):
     assert second.swiped_ids("team") == {"a", "b", "c"}
     assert second.right_ids("team") == ["c", "a"]
     assert second.swiped_ids("souissinebilai") == set()
+
+
+def test_connection_can_move_between_threads(empty_listing_db):
+    """FastAPI may open the store in one thread and use it in another."""
+    store = SwipeStore(empty_listing_db)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        assert pool.submit(store.swiped_ids, "team").result() == set()
+    store.close()
+
+
+# --- Demo without a database -------------------------------------------------------
+
+def test_on_vercel_the_fallback_database_is_in_tmp():
+    """DEFAULT_DB is chosen on import, so look at it in a fresh Python process."""
+    env = {**os.environ, "VERCEL": "1"}
+    backend = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-c", "from app.db import DEFAULT_DB; print(DEFAULT_DB.as_posix())"],
+        env=env, cwd=backend, capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "/tmp/wohinder.sqlite"
